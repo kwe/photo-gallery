@@ -2,6 +2,18 @@
 
 A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/docs) and an Inertia + React + TypeScript + Tailwind frontend.
 
+![A gallery of photos in a masonry grid, with captions and the cover photo marked](docs/screenshots/gallery.jpg)
+
+## Screenshots
+
+| Your galleries | Uploading photos |
+| --- | --- |
+| ![Gallery cards showing each cover photo and photo count](docs/screenshots/galleries.jpg) | ![Three photos uploading, each with its own progress bar](docs/screenshots/uploads.jpg) |
+| **Full-screen lightbox** | **Welcome page** |
+| ![A photo open in the lightbox with its caption and navigation](docs/screenshots/lightbox.jpg) | ![The welcome page with Get started and Log in buttons](docs/screenshots/welcome.jpg) |
+
+## Features
+
 - Register and log in (login attempts are rate limited).
 - Create galleries that only you can see.
 - Drag and drop many photos at once, with per-file upload progress.

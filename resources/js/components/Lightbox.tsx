@@ -50,7 +50,7 @@ export default function Lightbox({
             role="dialog"
             aria-modal
             aria-label={photo.caption ?? photo.original_name}
-            className="fixed inset-0 z-50 flex flex-col bg-zinc-950/95 text-white"
+            className="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-white"
             onClick={onClose}
         >
             <div className="flex items-center justify-between px-4 py-3 text-sm text-white/70">

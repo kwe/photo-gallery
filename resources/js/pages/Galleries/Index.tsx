@@ -1,4 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
+import type { PointerEvent } from 'react';
 import { useState } from 'react';
 
 import { PhotoIcon, PlusIcon } from '@/components/icons';
@@ -79,7 +80,9 @@ function GalleryCard({ gallery }: { gallery: GallerySummary }) {
         <Link
             href={`/galleries/${gallery.id}`}
             prefetch
-            className="group block overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200/70 transition hover:-translate-y-0.5 hover:shadow-md"
+            onPointerMove={tilt}
+            onPointerLeave={untilt}
+            className="tilt-card group block overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200/70 hover:-translate-y-0.5 hover:shadow-lg"
         >
             <div className="aspect-[4/3] overflow-hidden bg-zinc-100">
                 {cover ? (
@@ -104,6 +107,27 @@ function GalleryCard({ gallery }: { gallery: GallerySummary }) {
             </div>
         </Link>
     );
+}
+
+const MAX_TILT = 8;
+const TILT_PROPERTIES = ['--tilt-x', '--tilt-y', '--glare-x', '--glare-y'];
+
+function tilt(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType !== 'mouse') return;
+
+    const card = event.currentTarget;
+    const bounds = card.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+
+    card.style.setProperty('--tilt-x', `${(0.5 - y) * MAX_TILT}deg`);
+    card.style.setProperty('--tilt-y', `${(x - 0.5) * MAX_TILT}deg`);
+    card.style.setProperty('--glare-x', `${x * 100}%`);
+    card.style.setProperty('--glare-y', `${y * 100}%`);
+}
+
+function untilt(event: PointerEvent<HTMLElement>) {
+    for (const property of TILT_PROPERTIES) event.currentTarget.style.removeProperty(property);
 }
 
 function EmptyState({ onCreate }: { onCreate: () => void }) {

@@ -216,6 +216,34 @@ async fn owners_can_view_a_photo_and_its_thumbnail(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn browsers_may_keep_photos_privately(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let user = User::factory().create().await?;
+    let intruder = User::factory().create().await?;
+    let gallery = create!(Gallery::factory() { user: &user }).await?;
+    let photo = create!(Photo::factory() { gallery: &gallery, path: "galleries/original.jpg" }).await?;
+    storage::put("galleries/original.jpg", "original bytes").await?;
+    let base = format!("/galleries/{}/photos/{}", gallery.id, photo.id);
+
+    for url in [format!("{base}/file"), format!("{base}/thumbnail")] {
+        app.get(&url)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_header_contains("cache-control", "private")
+            .assert_header_contains("cache-control", "immutable");
+
+        app.get(&url)
+            .acting_as(&intruder)
+            .await
+            .assert_not_found()
+            .assert_header_missing("cache-control");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_thumbnail_falls_back_to_the_original_until_it_is_ready(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let user = User::factory().create().await?;

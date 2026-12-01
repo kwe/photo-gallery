@@ -1,5 +1,5 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::LimitUploads;
+use laravel::http::middleware::{CacheHeaders, LimitUploads};
 use laravel::prelude::*;
 use laravel::routing::{Action, resource};
 
@@ -24,7 +24,10 @@ pub fn routes(route: &mut Router) {
             .scope_bindings()
             .middleware_for([Action::Store], LimitUploads::megabytes(25));
 
-        route.scope_bindings().group(|route| {
+        // Thumbnail URLs carry the photo's updated_at and originals never change, so browsers may keep both...
+        let cache_images = CacheHeaders::new().private().max_age(365.days()).immutable();
+
+        route.scope_bindings().middleware(cache_images).group(|route| {
             route.get("/galleries/{gallery}/photos/{photo}/file", photo_files::show);
             route.get("/galleries/{gallery}/photos/{photo}/thumbnail", photo_thumbnails::show);
         });

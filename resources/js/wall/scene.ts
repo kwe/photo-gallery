@@ -11,10 +11,11 @@ import {
     Raycaster,
     Scene,
     SRGBColorSpace,
-    Texture,
     Vector2,
     WebGLRenderer,
 } from 'three';
+
+import { loadPhotoTexture, type PhotoTexture } from '@/three/photoTexture';
 
 export interface WallPhoto {
     id: number;
@@ -46,7 +47,7 @@ interface Tile {
     lift: number;
     scale: number;
     opacity: number;
-    bitmap?: ImageBitmap;
+    texture?: PhotoTexture;
     entering: boolean;
     disposed: boolean;
 }
@@ -54,7 +55,6 @@ interface Tile {
 const ROW_HEIGHT = 1.6;
 const GAP = 0.14;
 const MIN_RADIUS = 6;
-const TEXTURE_SIZE = 512;
 const FOV = { min: 28, max: 80, initial: 62 };
 const MAX_PITCH = 0.35;
 const BACKGROUND = new Color('#09090b');
@@ -186,48 +186,27 @@ export function createPhotoWall(container: HTMLElement, { reducedMotion, onOpen 
 
     async function loadTexture(tile: Tile) {
         const url = tile.photo.url;
+        const loaded = await loadPhotoTexture(url, (tile.photo.width ?? 1) >= (tile.photo.height ?? 1), maxAnisotropy);
+        if (!loaded) return;
 
-        try {
-            const response = await fetch(url);
-            if (!response.ok) return;
-
-            const blob = await response.blob();
-            const landscape = (tile.photo.width ?? 1) >= (tile.photo.height ?? 1);
-            const bitmap = await createImageBitmap(blob, {
-                imageOrientation: 'flipY',
-                premultiplyAlpha: 'none',
-                resizeQuality: 'high',
-                ...(landscape ? { resizeWidth: TEXTURE_SIZE } : { resizeHeight: TEXTURE_SIZE }),
-            });
-
-            if (tile.disposed || tile.photo.url !== url) {
-                bitmap.close();
-                return;
-            }
-
-            const texture = new Texture(bitmap);
-            texture.colorSpace = SRGBColorSpace;
-            texture.anisotropy = maxAnisotropy;
-            texture.needsUpdate = true;
-
-            tile.mesh.material.map?.dispose();
-            tile.bitmap?.close();
-            tile.bitmap = bitmap;
-            tile.mesh.material.map = texture;
-            tile.mesh.material.color.set(0xffffff);
-            tile.mesh.material.needsUpdate = true;
-        } catch {
-            // The tile keeps its placeholder colour when an image can't be loaded...
+        if (tile.disposed || tile.photo.url !== url) {
+            loaded.dispose();
+            return;
         }
+
+        tile.texture?.dispose();
+        tile.texture = loaded;
+        tile.mesh.material.map = loaded.texture;
+        tile.mesh.material.color.set(0xffffff);
+        tile.mesh.material.needsUpdate = true;
     }
 
     function removeTile(tile: Tile) {
         tile.disposed = true;
         wall.remove(tile.mesh);
         tile.mesh.geometry.dispose();
-        tile.mesh.material.map?.dispose();
         tile.mesh.material.dispose();
-        tile.bitmap?.close();
+        tile.texture?.dispose();
         tiles.delete(tile.photo.id);
 
         if (hovered === tile) hovered = null;

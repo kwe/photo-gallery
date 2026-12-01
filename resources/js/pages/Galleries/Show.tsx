@@ -7,6 +7,7 @@ import {
     AlertIcon,
     ChevronLeftIcon,
     CubeIcon,
+    GalaxyIcon,
     GridIcon,
     PencilIcon,
     PhotoIcon,
@@ -23,8 +24,11 @@ import { useGalleryPhotos } from '@/lib/useGalleryPhotos';
 import type { Gallery, Photo } from '@/types';
 
 const PhotoWall = lazy(() => import('@/components/PhotoWall'));
+const PhotoGalaxy = lazy(() => import('@/components/PhotoGalaxy'));
 
-type View = 'grid' | 'wall';
+type View = 'grid' | 'wall' | 'galaxy';
+
+const VIEWS: View[] = ['grid', 'wall', 'galaxy'];
 
 const VIEW_KEY = 'gallery-view';
 
@@ -67,7 +71,8 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
 
     useEffect(() => {
         try {
-            if (localStorage.getItem(VIEW_KEY) === 'wall') setView('wall');
+            const saved = localStorage.getItem(VIEW_KEY) as View | null;
+            if (saved && VIEWS.includes(saved)) setView(saved);
         } catch {
             // Without storage, the gallery opens in the grid...
         }
@@ -99,7 +104,7 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
     useEffect(() => {
         if (viewing === null || viewing < photos.length - 3) return;
 
-        if (view === 'wall') {
+        if (view !== 'grid') {
             if (!loadingMore) loadMore();
         } else if (scroll.current?.hasNext()) {
             scroll.current.fetchNext();
@@ -164,17 +169,24 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
                     <PhotoIcon className="size-10" />
                     <p className="text-sm">This gallery is empty. Add a few photos above.</p>
                 </div>
-            ) : view === 'wall' ? (
+            ) : view !== 'grid' ? (
                 <Suspense fallback={<WallLoading />}>
-                    <PhotoWall
-                        photos={photos}
-                        total={photoCount}
-                        viewing={viewing !== null}
-                        loadingMore={loadingMore}
-                        onOpen={(id) => setViewing(photos.findIndex((photo) => photo.id === id))}
-                        onLoadMore={nextCursor ? loadMore : null}
-                        onExit={() => chooseView('grid')}
-                    />
+                    {(() => {
+                        const Scene = view === 'wall' ? PhotoWall : PhotoGalaxy;
+
+                        return (
+                            <Scene
+                                key={view}
+                                photos={photos}
+                                total={photoCount}
+                                viewing={viewing !== null}
+                                loadingMore={loadingMore}
+                                onOpen={(id) => setViewing(photos.findIndex((photo) => photo.id === id))}
+                                onLoadMore={nextCursor ? loadMore : null}
+                                onExit={() => chooseView('grid')}
+                            />
+                        );
+                    })()}
                 </Suspense>
             ) : (
                 <InfiniteScroll
@@ -367,6 +379,7 @@ function ViewToggle({ value, onChange }: { value: View; onChange: (view: View) =
     const options: { view: View; label: string; icon: ReactNode }[] = [
         { view: 'grid', label: 'Grid', icon: <GridIcon className="size-4" /> },
         { view: 'wall', label: '3D wall', icon: <CubeIcon className="size-4" /> },
+        { view: 'galaxy', label: 'Color galaxy', icon: <GalaxyIcon className="size-4" /> },
     ];
 
     return (
@@ -395,7 +408,7 @@ function WallLoading() {
         <div
             className="grid h-[72vh] min-h-96 place-items-center rounded-2xl bg-zinc-950"
             role="status"
-            aria-label="Loading the 3D wall"
+            aria-label="Loading the 3D view"
         >
             <div className="size-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
         </div>

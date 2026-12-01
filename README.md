@@ -23,6 +23,8 @@ A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/d
 
 Photos are stored on the private `local` disk and served only through routes that check the gallery belongs to the logged-in user.
 
+For storage layout, thumbnails, caching, benchmarks and image sizes, see [Technical details](docs/technical-details.md).
+
 ## Requirements
 
 - Rust (see `rust-version` in `Cargo.toml`)

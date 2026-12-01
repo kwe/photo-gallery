@@ -89,8 +89,77 @@ async fn owners_can_view_a_gallery_with_its_photos(app: Application) -> laravel:
         .assert_inertia()
         .component("Galleries/Show")
         .equals("gallery.id", gallery.id)
-        .has_count("photos", 2)
-        .missing("photos.0.path");
+        .equals("photo_count", 2)
+        .has_count("photos.data", 2)
+        .missing("photos.data.0.path")
+        .missing("photo_updates");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_gallery_loads_its_photos_a_page_at_a_time(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let gallery = create!(Gallery::factory() { user: &user }).await?;
+    let photos = Photo::factory()
+        .count(50)
+        .for_(Photo::gallery, &gallery)
+        .create()
+        .await?;
+    let newest = photos.iter().map(|photo| photo.id).max().expect("photos were created");
+
+    let first = app
+        .get(format!("/galleries/{}", gallery.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+    first
+        .equals("photo_count", 50)
+        .has_count("photos.data", 48)
+        .equals("photos.data.0.id", newest);
+
+    let cursor = first
+        .prop("photos.next_cursor")
+        .and_then(|cursor| cursor.as_str())
+        .expect("a second page")
+        .to_owned();
+
+    app.get(format!("/galleries/{}?cursor={cursor}", gallery.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("photos.data", 2)
+        .equals("photos.next_cursor", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn photo_updates_return_new_photos_and_the_ones_asked_about(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let gallery = create!(Gallery::factory() { user: &user }).await?;
+    let watched = create!(Photo::factory() { gallery: &gallery }).await?;
+    let unchanged = create!(Photo::factory() { gallery: &gallery }).await?;
+    let uploaded = create!(Photo::factory() { gallery: &gallery }).await?;
+    let elsewhere = Photo::factory().create().await?;
+
+    let url = format!(
+        "/galleries/{}?after={}&ids={},{}",
+        gallery.id, unchanged.id, watched.id, elsewhere.id
+    );
+    let updates = app
+        .get(url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .reload_only(&["photo_updates"])
+        .await;
+
+    updates
+        .has_count("photo_updates", 2)
+        .equals("photo_updates.0.id", uploaded.id)
+        .equals("photo_updates.1.id", watched.id)
+        .missing("photos");
 
     Ok(())
 }

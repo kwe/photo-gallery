@@ -22,9 +22,11 @@ interface Upload {
 export default function PhotoUploader({
     galleryId,
     onActiveChange,
+    onUploaded,
 }: {
     galleryId: number;
     onActiveChange: (active: boolean) => void;
+    onUploaded: () => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
     const [dragging, setDragging] = useState(false);
@@ -50,9 +52,12 @@ export default function PhotoUploader({
             active.current = null;
             patch(key, error ? { status: 'failed', error } : { status: 'done', progress: 100 });
 
-            if (!error) setTimeout(() => dismiss(key), 1500);
+            if (error) return;
+
+            onUploaded();
+            setTimeout(() => dismiss(key), 1500);
         });
-    }, [uploads, galleryId]);
+    }, [uploads, galleryId, onUploaded]);
 
     function add(files: FileList | null) {
         if (!files) return;
@@ -206,7 +211,7 @@ function send(url: string, file: File, onProgress: (percentage: number) => void)
                 preserveScroll: true,
                 preserveState: true,
                 showProgress: false,
-                only: ['photos', 'gallery'],
+                only: ['photo_count'],
                 onProgress: (progress) => onProgress(progress?.percentage ?? 0),
                 onError: (errors) => {
                     error = errors.photo ?? Object.values(errors)[0] ?? 'Upload failed.';

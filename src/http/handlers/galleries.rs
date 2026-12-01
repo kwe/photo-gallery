@@ -59,17 +59,62 @@ pub async fn store(
     Ok(redirect!(show, &gallery))
 }
 
-pub async fn show(user: Authenticated<User>, gallery: Gallery) -> laravel::Result<Page> {
+#[laravel::query]
+pub struct PhotoUpdates {
+    #[default]
+    after: i64,
+    #[default]
+    ids: String,
+}
+
+const PHOTOS_PER_PAGE: u64 = 48;
+const MAX_PHOTO_UPDATES: usize = 200;
+
+pub async fn show(
+    user: Authenticated<User>,
+    gallery: Gallery,
+    Query(updates): Query<PhotoUpdates>,
+) -> laravel::Result<Page> {
     user.authorize(GalleryPolicy::view, &gallery).await?;
 
-    let photos = Photo::query()
-        .filter(Photo::gallery_id.eq(gallery.id))
+    let gallery_id = gallery.id;
+
+    Ok(inertia::render(
+        "Galleries/Show",
+        props! {
+            gallery,
+            photo_count => inertia::lazy(async move || {
+                Photo::query().filter(Photo::gallery_id.eq(gallery_id)).count().await
+            }),
+            photos => inertia::scroll_with(async move || {
+                Photo::query()
+                    .filter(Photo::gallery_id.eq(gallery_id))
+                    .order_by(Photo::created_at.desc())
+                    .order_by(Photo::id.desc())
+                    .cursor_paginate(PHOTOS_PER_PAGE)
+                    .await
+            }),
+            photo_updates => inertia::optional(async move || photo_updates(gallery_id, updates).await),
+        },
+    ))
+}
+
+/// Photos uploaded after the newest one the page has, plus the ones it asks about by ID.
+async fn photo_updates(gallery_id: i64, updates: PhotoUpdates) -> laravel::Result<Vec<Photo>> {
+    let ids: Vec<i64> = updates
+        .ids
+        .split(',')
+        .filter_map(|id| id.trim().parse().ok())
+        .take(MAX_PHOTO_UPDATES)
+        .collect();
+
+    Photo::query()
+        .filter(Photo::gallery_id.eq(gallery_id) & (Photo::id.gt(updates.after) | Photo::id.is_in(ids)))
         .order_by(Photo::created_at.desc())
         .order_by(Photo::id.desc())
+        .limit(MAX_PHOTO_UPDATES as u64)
         .get()
-        .await?;
-
-    Ok(inertia::render("Galleries/Show", props! { gallery, photos }))
+        .await
 }
 
 pub async fn update(mut gallery: Gallery, Valid(input): Valid<EditGallery>) -> laravel::Result<Redirect> {

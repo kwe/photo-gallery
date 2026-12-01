@@ -1,13 +1,16 @@
-import { Form, Link, router } from '@inertiajs/react';
+import { Form, InfiniteScroll, Link, router } from '@inertiajs/react';
+import type { InfiniteScrollRef } from '@inertiajs/core';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AlertIcon, ChevronLeftIcon, PencilIcon, PhotoIcon, StarIcon, TrashIcon } from '@/components/icons';
 import Lightbox from '@/components/Lightbox';
+import PhotoMasonry from '@/components/PhotoMasonry';
 import PhotoUploader from '@/components/PhotoUploader';
 import { Button, Field, Input, Modal, Textarea } from '@/components/ui';
 import AppLayout from '@/layouts/AppLayout';
 import { isProcessing, thumbnailUrl } from '@/lib/photos';
+import { useGalleryPhotos } from '@/lib/useGalleryPhotos';
 import type { Gallery, Photo } from '@/types';
 
 type Dialog =
@@ -17,27 +20,47 @@ type Dialog =
     | { kind: 'delete-photo'; photo: Photo }
     | null;
 
-export default function Show({ gallery, photos }: { gallery: Gallery; photos: Photo[] }) {
+interface Props {
+    gallery: Gallery;
+    photos: { data: Photo[] };
+    photo_count: number;
+    photo_updates?: Photo[];
+}
+
+export default function Show({ gallery, photos: page, photo_count: photoCount, photo_updates: updates }: Props) {
     const [dialog, setDialog] = useState<Dialog>(null);
     const [viewing, setViewing] = useState<number | null>(null);
     const [uploading, setUploading] = useState(false);
     const close = useCallback(() => setDialog(null), []);
     const closeLightbox = useCallback(() => setViewing(null), []);
+    const scroll = useRef<InfiniteScrollRef>(null);
 
+    const photos = page.data;
+    const { refresh, remove } = useGalleryPhotos(photos, updates);
     const processing = photos.some(isProcessing);
 
     useEffect(() => {
         if (!processing || uploading) return;
 
-        const timer = setInterval(() => router.reload({ only: ['photos'], async: true, showProgress: false }), 2000);
+        const timer = setInterval(() => refresh(), 2000);
 
         return () => clearInterval(timer);
-    }, [processing, uploading]);
+    }, [processing, uploading, refresh]);
+
+    useEffect(() => {
+        if (viewing !== null && viewing >= photos.length - 3 && scroll.current?.hasNext()) {
+            scroll.current.fetchNext();
+        }
+    }, [viewing, photos.length]);
 
     function setCover(photo: Photo) {
         const coverPhotoId = gallery.cover_photo_id === photo.id ? null : photo.id;
 
-        router.patch(`/galleries/${gallery.id}`, { cover_photo_id: coverPhotoId }, { preserveScroll: true });
+        router.patch(
+            `/galleries/${gallery.id}`,
+            { cover_photo_id: coverPhotoId },
+            { preserveScroll: true, only: ['gallery'] },
+        );
     }
 
     return (
@@ -57,7 +80,7 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
                         <p className="mt-2 whitespace-pre-line text-zinc-600">{gallery.description}</p>
                     )}
                     <p className="mt-2 text-sm text-zinc-500">
-                        {photos.length === 1 ? '1 photo' : `${photos.length} photos`}
+                        {photoCount === 1 ? '1 photo' : `${photoCount.toLocaleString()} photos`}
                     </p>
                 </div>
 
@@ -74,7 +97,7 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
             </div>
 
             <div className="mb-10">
-                <PhotoUploader galleryId={gallery.id} onActiveChange={setUploading} />
+                <PhotoUploader galleryId={gallery.id} onActiveChange={setUploading} onUploaded={refresh} />
             </div>
 
             {photos.length === 0 ? (
@@ -83,19 +106,28 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
                     <p className="text-sm">This gallery is empty. Add a few photos above.</p>
                 </div>
             ) : (
-                <ul className="columns-2 gap-4 sm:columns-3 lg:columns-4">
-                    {photos.map((photo, index) => (
-                        <PhotoTile
-                            key={photo.id}
-                            photo={photo}
-                            isCover={gallery.cover_photo_id === photo.id}
-                            onOpen={() => setViewing(index)}
-                            onSetCover={() => setCover(photo)}
-                            onEditCaption={() => setDialog({ kind: 'caption', photo })}
-                            onDelete={() => setDialog({ kind: 'delete-photo', photo })}
-                        />
-                    ))}
-                </ul>
+                <InfiniteScroll
+                    ref={scroll}
+                    data="photos"
+                    onlyNext
+                    preserveUrl
+                    buffer={800}
+                    loading={() => <LoadingMore />}
+                >
+                    <PhotoMasonry photos={photos}>
+                        {(photo, index) => (
+                            <PhotoTile
+                                key={photo.id}
+                                photo={photo}
+                                isCover={gallery.cover_photo_id === photo.id}
+                                onOpen={() => setViewing(index)}
+                                onSetCover={() => setCover(photo)}
+                                onEditCaption={() => setDialog({ kind: 'caption', photo })}
+                                onDelete={() => setDialog({ kind: 'delete-photo', photo })}
+                            />
+                        )}
+                    </PhotoMasonry>
+                </InfiniteScroll>
             )}
 
             {viewing !== null && (
@@ -106,7 +138,7 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
                 <Form
                     action={`/galleries/${gallery.id}`}
                     method="patch"
-                    options={{ preserveScroll: true }}
+                    options={{ preserveScroll: true, only: ['gallery'] }}
                     onSuccess={close}
                     className="flex flex-col gap-4"
                 >
@@ -126,7 +158,7 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
 
             <Modal open={dialog?.kind === 'delete-gallery'} onClose={close} title="Delete this gallery?">
                 <p className="text-sm text-zinc-600">
-                    “{gallery.name}” and all {photos.length} of its photos will be permanently deleted.
+                    “{gallery.name}” and all {photoCount.toLocaleString()} of its photos will be permanently deleted.
                 </p>
                 <Form action={`/galleries/${gallery.id}`} method="delete">
                     {({ processing: deleting }) => (
@@ -140,8 +172,11 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
                     <Form
                         action={`/galleries/${gallery.id}/photos/${dialog.photo.id}`}
                         method="patch"
-                        options={{ preserveScroll: true }}
-                        onSuccess={close}
+                        options={{ preserveScroll: true, only: ['gallery'] }}
+                        onSuccess={() => {
+                            refresh([dialog.photo.id]);
+                            close();
+                        }}
                         className="flex flex-col gap-4"
                     >
                         {({ errors, processing: saving }) => (
@@ -170,8 +205,11 @@ export default function Show({ gallery, photos }: { gallery: Gallery; photos: Ph
                         <Form
                             action={`/galleries/${gallery.id}/photos/${dialog.photo.id}`}
                             method="delete"
-                            options={{ preserveScroll: true }}
-                            onSuccess={close}
+                            options={{ preserveScroll: true, only: ['gallery', 'photo_count'] }}
+                            onSuccess={() => {
+                                remove(dialog.photo.id);
+                                close();
+                            }}
                         >
                             {({ processing: deleting }) => (
                                 <DialogActions onCancel={close} submitLabel="Delete photo" disabled={deleting} danger />
@@ -203,7 +241,7 @@ function PhotoTile({
     const [unreadable, setUnreadable] = useState(false);
 
     return (
-        <li className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-zinc-200 shadow-xs">
+        <li className="group relative overflow-hidden rounded-xl bg-zinc-200 shadow-xs">
             {unreadable ? (
                 <div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 px-4 text-center text-zinc-500">
                     <PhotoIcon className="size-8" />
@@ -251,6 +289,14 @@ function PhotoTile({
                 </TileAction>
             </div>
         </li>
+    );
+}
+
+function LoadingMore() {
+    return (
+        <div className="flex justify-center py-8" role="status" aria-label="Loading more photos">
+            <div className="size-6 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900" />
+        </div>
     );
 }
 

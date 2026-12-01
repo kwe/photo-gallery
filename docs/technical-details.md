@@ -78,7 +78,26 @@ Each upload queues a `GeneratePhotoThumbnail` job (`src/jobs/mod.rs`). The job:
 
 A job that errors is tried up to 3 times. If every attempt fails, its `failed` hook sets `thumbnail_failed`. The gallery page then shows a "No preview" badge, or a placeholder if the browser can't display the original either.
 
-Until a thumbnail exists, the thumbnail route serves the original, so new photos appear in the grid straight away. While any photo is still processing, the gallery page reloads its photo list every 2 seconds, pausing during uploads. It stops once every photo has a thumbnail or has failed.
+Until a thumbnail exists, the thumbnail route serves the original, so new photos appear in the grid straight away. While any photo is still processing, the gallery page asks for those photos' latest state every 2 seconds, pausing during uploads (see [Live updates](#live-updates)). It stops once every photo has a thumbnail or has failed.
+
+## Gallery page and infinite scroll
+
+A gallery page loads its photos 48 at a time, newest first, and loads the next 48 as you near the bottom of the page.
+
+- **Server:** `photos` is an Inertia scroll prop (`inertia::scroll_with`) backed by cursor pagination on `created_at` and `id`. Cursor pagination doesn't skip or repeat photos when new ones are uploaded while you scroll. Each page query filters on the last photo's position instead of an `OFFSET`, so deep pages don't scan and discard earlier rows; the `(gallery_id, created_at)` index is there to support that query. `photo_count` is a separate prop, so the header shows the total before every page is loaded.
+- **Client:** Inertia's `<InfiniteScroll>` requests only the `photos` prop for each new page, with `preserveUrl` so the cursor never appears in the address bar. The lightbox also fetches the next page when you're 3 photos from the end of what's loaded.
+- **Layout:** `PhotoMasonry` places each photo in the shortest column so far, using its stored width and height. Placement depends only on the photos before it, so appending a page never moves photos already on screen. CSS columns, which the grid used before, rebalance the whole list on every append.
+
+### Live updates
+
+Reloading the `photos` prop after an upload or edit would either append page 1 again (duplicates) or, with a reset, drop every page after the first. So the page keeps what infinite scroll has loaded and applies changes in place, using an on-demand `photo_updates` prop (`inertia::optional`), which is never sent unless asked for. Changes are written into the page's own `photos` prop with `router.replace`, so the browser's back button restores them along with the page:
+
+- **Request:** `?after={newest photo id shown}&ids={photos to recheck}`. The response holds photos newer than `after` plus the listed IDs, limited to this gallery and to 200 photos. The page also sends at most 200 IDs.
+- **Uploads:** after each upload, the page asks for photos after its newest one, and the new photo appears at the top.
+- **Processing and captions:** the page asks again for photos still processing, or for the photo whose caption just changed, and replaces them in place.
+- **Deletes:** the photo is removed from the page's `photos` prop, and the request reloads only `gallery` and `photo_count`.
+
+This logic lives in `resources/js/lib/useGalleryPhotos.ts`.
 
 ### Image sizes
 
@@ -115,10 +134,11 @@ These figures were measured on the release build (`cargo build --release`) on an
 | `GET /up` (health check, no session) | ~158,000 req/s | 0.1 ms | 0.2 ms | 0.3 ms |
 | `GET /galleries` (4 galleries) | ~4,700 req/s | 4.1 ms | 5.1 ms | 6.3 ms |
 | `GET /galleries/{id}` (6 photos) | ~8,500 req/s | 2.2 ms | 3.5 ms | 5.1 ms |
-| `GET /galleries/{id}` (1,000 photos) | ~1,000 req/s | 18.4 ms | 29.7 ms | 35.9 ms |
+| `GET /galleries/{id}` (1,000 photos, first 48) | ~6,300 req/s | 3.0 ms | 4.0 ms | 6.1 ms |
+| Next page of 48, as infinite scroll requests it | ~7,900 req/s | 2.4 ms | 3.3 ms | 4.2 ms |
 | `GET .../thumbnail` (28 KB image) | ~7,400 req/s | 2.4 ms | 4.5 ms | 7.5 ms |
 
-The 1,000-photo gallery page is 231 KB of HTML, because Inertia includes the page's data in the HTML on first load.
+A gallery's first load is about 14 KB of HTML however many photos it has, and each further page is about 13 KB of JSON. Before infinite scroll, a 1,000-photo gallery sent all its photos at once: 231 KB of HTML, at ~1,000 req/s with an 18.4 ms median.
 
 ### Queries per request
 
@@ -127,7 +147,8 @@ Each logged-in request runs 3 statements of session and login bookkeeping: read 
 | Page | Queries |
 | --- | --- |
 | Your galleries | 4, however many galleries there are: galleries, cover photos, latest photo per gallery, photo counts |
-| A gallery | 2: the gallery and its photos |
+| A gallery, first load | 3: the gallery, its photo count, and the first 48 photos |
+| A gallery, next page | 2: the gallery and the next 48 photos |
 | An image | 2: the gallery and the photo |
 
 No page runs a query per row (no N+1 queries).
@@ -155,7 +176,7 @@ Production build (`npm run build`):
 | --- | --- | --- |
 | `app.js` (React, Inertia, shared code) | 347 KB | 109 KB |
 | `app.css` | 30 KB | 6.1 KB |
-| Gallery page (`Show`) | 13.8 KB | 4.7 KB |
+| Gallery page (`Show`), including infinite scroll and masonry | 16.1 KB | 5.5 KB |
 | Galleries page (`Index`) | 3.3 KB | 1.3 KB |
 | Login and register pages | 1.3–1.5 KB each | ~0.7 KB each |
 | Welcome page WebGPU animation (`terrain`) | 165 KB | 51 KB, loaded only on the welcome page |
@@ -164,7 +185,9 @@ Each page loads only its own chunk.
 
 ## Known limitations
 
-- **Large galleries:** a gallery page loads every photo at once. It works well at hundreds of photos. Past a few thousand, add pagination or infinite scrolling; Inertia's `InfiniteScroll` component fits this.
+- **Very long scrolls:** loaded photos stay in the page, so after scrolling through thousands of photos the browser holds thousands of tiles. Thumbnails load lazily, but list virtualization would be needed for galleries far beyond that.
+- **Lightbox during uploads:** the lightbox tracks its position in the list, so a new photo arriving at the top while it's open moves it one photo along.
+- **Masonry reflow on change:** a new upload, a deleted photo, or a thumbnail that finishes with different proportions can move the photos after it to other columns. Appending pages never does.
 - **Session writes:** every request, including each image request, rewrites the session row. Browser caching removes most repeat image requests, but a gallery's first visit still writes once per thumbnail.
 - **Single-machine storage:** files are on the local disk. To run more than one server, move to the S3 disk; the code doesn't change, only the disk configuration.
 - **Queue polling delay:** see [Upload and thumbnail time](#upload-and-thumbnail-time).
@@ -188,4 +211,4 @@ Each page loads only its own chunk.
 
 4. **Count queries:** start a server with `LOG_LEVEL=warn,sqlx::query=debug`, which logs every SQL statement with its timing.
 
-The test suite (`cargo test`, 33 tests) covers behavior, not performance.
+The test suite (`cargo test`, 35 tests) covers behavior, not performance.

@@ -1,0 +1,303 @@
+import { Form, Link, router } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+
+import { AlertIcon, ChevronLeftIcon, PencilIcon, PhotoIcon, StarIcon, TrashIcon } from '@/components/icons';
+import Lightbox from '@/components/Lightbox';
+import PhotoUploader from '@/components/PhotoUploader';
+import { Button, Field, Input, Modal, Textarea } from '@/components/ui';
+import AppLayout from '@/layouts/AppLayout';
+import { isProcessing, thumbnailUrl } from '@/lib/photos';
+import type { Gallery, Photo } from '@/types';
+
+type Dialog =
+    | { kind: 'edit-gallery' }
+    | { kind: 'delete-gallery' }
+    | { kind: 'caption'; photo: Photo }
+    | { kind: 'delete-photo'; photo: Photo }
+    | null;
+
+export default function Show({ gallery, photos }: { gallery: Gallery; photos: Photo[] }) {
+    const [dialog, setDialog] = useState<Dialog>(null);
+    const [viewing, setViewing] = useState<number | null>(null);
+    const [uploading, setUploading] = useState(false);
+    const close = useCallback(() => setDialog(null), []);
+    const closeLightbox = useCallback(() => setViewing(null), []);
+
+    const processing = photos.some(isProcessing);
+
+    useEffect(() => {
+        if (!processing || uploading) return;
+
+        const timer = setInterval(() => router.reload({ only: ['photos'], async: true, showProgress: false }), 2000);
+
+        return () => clearInterval(timer);
+    }, [processing, uploading]);
+
+    function setCover(photo: Photo) {
+        const coverPhotoId = gallery.cover_photo_id === photo.id ? null : photo.id;
+
+        router.patch(`/galleries/${gallery.id}`, { cover_photo_id: coverPhotoId }, { preserveScroll: true });
+    }
+
+    return (
+        <AppLayout title={gallery.name}>
+            <Link
+                href="/galleries"
+                className="mb-4 inline-flex items-center gap-1 text-sm font-medium text-zinc-500 hover:text-zinc-900"
+            >
+                <ChevronLeftIcon className="size-4" />
+                All galleries
+            </Link>
+
+            <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 max-w-2xl">
+                    <h1 className="text-2xl font-semibold tracking-tight break-words">{gallery.name}</h1>
+                    {gallery.description && (
+                        <p className="mt-2 whitespace-pre-line text-zinc-600">{gallery.description}</p>
+                    )}
+                    <p className="mt-2 text-sm text-zinc-500">
+                        {photos.length === 1 ? '1 photo' : `${photos.length} photos`}
+                    </p>
+                </div>
+
+                <div className="flex gap-2">
+                    <Button variant="secondary" onClick={() => setDialog({ kind: 'edit-gallery' })}>
+                        <PencilIcon className="size-4" />
+                        Edit
+                    </Button>
+                    <Button variant="secondary" onClick={() => setDialog({ kind: 'delete-gallery' })}>
+                        <TrashIcon className="size-4" />
+                        Delete
+                    </Button>
+                </div>
+            </div>
+
+            <div className="mb-10">
+                <PhotoUploader galleryId={gallery.id} onActiveChange={setUploading} />
+            </div>
+
+            {photos.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-16 text-center text-zinc-400">
+                    <PhotoIcon className="size-10" />
+                    <p className="text-sm">This gallery is empty. Add a few photos above.</p>
+                </div>
+            ) : (
+                <ul className="columns-2 gap-4 sm:columns-3 lg:columns-4">
+                    {photos.map((photo, index) => (
+                        <PhotoTile
+                            key={photo.id}
+                            photo={photo}
+                            isCover={gallery.cover_photo_id === photo.id}
+                            onOpen={() => setViewing(index)}
+                            onSetCover={() => setCover(photo)}
+                            onEditCaption={() => setDialog({ kind: 'caption', photo })}
+                            onDelete={() => setDialog({ kind: 'delete-photo', photo })}
+                        />
+                    ))}
+                </ul>
+            )}
+
+            {viewing !== null && (
+                <Lightbox photos={photos} index={viewing} onNavigate={setViewing} onClose={closeLightbox} />
+            )}
+
+            <Modal open={dialog?.kind === 'edit-gallery'} onClose={close} title="Edit gallery">
+                <Form
+                    action={`/galleries/${gallery.id}`}
+                    method="patch"
+                    options={{ preserveScroll: true }}
+                    onSuccess={close}
+                    className="flex flex-col gap-4"
+                >
+                    {({ errors, processing: saving }) => (
+                        <>
+                            <Field label="Name" error={errors.name}>
+                                <Input name="name" defaultValue={gallery.name} required />
+                            </Field>
+                            <Field label="Description" error={errors.description}>
+                                <Textarea name="description" defaultValue={gallery.description ?? ''} />
+                            </Field>
+                            <DialogActions onCancel={close} submitLabel="Save" disabled={saving} />
+                        </>
+                    )}
+                </Form>
+            </Modal>
+
+            <Modal open={dialog?.kind === 'delete-gallery'} onClose={close} title="Delete this gallery?">
+                <p className="text-sm text-zinc-600">
+                    “{gallery.name}” and all {photos.length} of its photos will be permanently deleted.
+                </p>
+                <Form action={`/galleries/${gallery.id}`} method="delete">
+                    {({ processing: deleting }) => (
+                        <DialogActions onCancel={close} submitLabel="Delete gallery" disabled={deleting} danger />
+                    )}
+                </Form>
+            </Modal>
+
+            <Modal open={dialog?.kind === 'caption'} onClose={close} title="Edit caption">
+                {dialog?.kind === 'caption' && (
+                    <Form
+                        action={`/galleries/${gallery.id}/photos/${dialog.photo.id}`}
+                        method="patch"
+                        options={{ preserveScroll: true }}
+                        onSuccess={close}
+                        className="flex flex-col gap-4"
+                    >
+                        {({ errors, processing: saving }) => (
+                            <>
+                                <Field label="Caption" error={errors.caption}>
+                                    <Textarea
+                                        name="caption"
+                                        defaultValue={dialog.photo.caption ?? ''}
+                                        maxLength={500}
+                                        autoFocus
+                                    />
+                                </Field>
+                                <DialogActions onCancel={close} submitLabel="Save caption" disabled={saving} />
+                            </>
+                        )}
+                    </Form>
+                )}
+            </Modal>
+
+            <Modal open={dialog?.kind === 'delete-photo'} onClose={close} title="Delete this photo?">
+                {dialog?.kind === 'delete-photo' && (
+                    <>
+                        <p className="text-sm text-zinc-600">
+                            “{dialog.photo.original_name}” will be permanently deleted.
+                        </p>
+                        <Form
+                            action={`/galleries/${gallery.id}/photos/${dialog.photo.id}`}
+                            method="delete"
+                            options={{ preserveScroll: true }}
+                            onSuccess={close}
+                        >
+                            {({ processing: deleting }) => (
+                                <DialogActions onCancel={close} submitLabel="Delete photo" disabled={deleting} danger />
+                            )}
+                        </Form>
+                    </>
+                )}
+            </Modal>
+        </AppLayout>
+    );
+}
+
+function PhotoTile({
+    photo,
+    isCover,
+    onOpen,
+    onSetCover,
+    onEditCaption,
+    onDelete,
+}: {
+    photo: Photo;
+    isCover: boolean;
+    onOpen: () => void;
+    onSetCover: () => void;
+    onEditCaption: () => void;
+    onDelete: () => void;
+}) {
+    const ratio = photo.width && photo.height ? `${photo.width} / ${photo.height}` : undefined;
+    const [unreadable, setUnreadable] = useState(false);
+
+    return (
+        <li className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-zinc-200 shadow-xs">
+            {unreadable ? (
+                <div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 px-4 text-center text-zinc-500">
+                    <PhotoIcon className="size-8" />
+                    <span className="max-w-full truncate text-xs">{photo.original_name}</span>
+                </div>
+            ) : (
+                <button type="button" onClick={onOpen} className="block w-full cursor-zoom-in">
+                    <img
+                        src={thumbnailUrl(photo)}
+                        alt={photo.caption ?? photo.original_name}
+                        loading="lazy"
+                        onError={() => setUnreadable(true)}
+                        style={{ aspectRatio: ratio }}
+                        className="w-full object-cover transition duration-300 group-hover:brightness-90"
+                    />
+                </button>
+            )}
+
+            {photo.caption && (
+                <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pt-8 pb-2.5 text-sm text-white">
+                    {photo.caption}
+                </p>
+            )}
+
+            <div className="absolute top-2 left-2 flex gap-1.5">
+                {isCover && <Badge>Cover</Badge>}
+                {isProcessing(photo) && <Badge>Processing…</Badge>}
+                {photo.thumbnail_failed && (
+                    <Badge title="The preview couldn't be generated, so the full photo is shown instead.">
+                        <AlertIcon className="size-3" />
+                        No preview
+                    </Badge>
+                )}
+            </div>
+
+            <div className="absolute top-2 right-2 flex gap-1 opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+                <TileAction label={isCover ? 'Remove as cover' : 'Set as cover'} onClick={onSetCover}>
+                    <StarIcon filled={isCover} className="size-4" />
+                </TileAction>
+                <TileAction label="Edit caption" onClick={onEditCaption}>
+                    <PencilIcon className="size-4" />
+                </TileAction>
+                <TileAction label="Delete photo" onClick={onDelete}>
+                    <TrashIcon className="size-4" />
+                </TileAction>
+            </div>
+        </li>
+    );
+}
+
+function Badge({ children, title }: { children: ReactNode; title?: string }) {
+    return (
+        <span
+            title={title}
+            className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-xs font-medium text-zinc-800 shadow-xs backdrop-blur"
+        >
+            {children}
+        </span>
+    );
+}
+
+function TileAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+    return (
+        <button
+            type="button"
+            title={label}
+            aria-label={label}
+            onClick={onClick}
+            className="grid size-8 place-items-center rounded-full bg-white/90 text-zinc-700 shadow-sm backdrop-blur transition hover:bg-white hover:text-zinc-950"
+        >
+            {children}
+        </button>
+    );
+}
+
+function DialogActions({
+    onCancel,
+    submitLabel,
+    disabled,
+    danger = false,
+}: {
+    onCancel: () => void;
+    submitLabel: string;
+    disabled: boolean;
+    danger?: boolean;
+}) {
+    return (
+        <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onCancel}>
+                Cancel
+            </Button>
+            <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={disabled}>
+                {submitLabel}
+            </Button>
+        </div>
+    );
+}

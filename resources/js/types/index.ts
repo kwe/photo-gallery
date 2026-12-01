@@ -12,6 +12,7 @@ export interface Photo {
     width: number | null;
     height: number | null;
     size: number;
+    color: string | null;
     thumbnail_failed: boolean;
     created_at: string;
     updated_at: string;

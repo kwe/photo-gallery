@@ -6,7 +6,7 @@ How Photo Gallery stores and serves photos, how it makes thumbnails, and how fas
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Rust 1.99+, Laravel for Rust 0.1.2 (`laravel-rust`) with the `database-postgres`, `redis` and `sqs` features |
+| Backend | Rust 1.100+, Laravel for Rust 0.3.0 (`laravel-rust`) with the `database-postgres`, `redis` and `sqs` features |
 | Database | PostgreSQL (CI runs 18; measured locally on 14) |
 | Image processing | `image` 0.25.10 with the JPEG, PNG, GIF, WebP and BMP codecs only |
 | Frontend | Inertia 3.8, React 19.3, TypeScript 5.9, Tailwind CSS 4.3, built with Vite Plus |

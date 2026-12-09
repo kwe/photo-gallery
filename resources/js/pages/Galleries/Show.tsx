@@ -1,9 +1,18 @@
 import { Form, InfiniteScroll, Link, router } from '@inertiajs/react';
 import type { InfiniteScrollRef } from '@inertiajs/core';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
-import { AlertIcon, ChevronLeftIcon, PencilIcon, PhotoIcon, StarIcon, TrashIcon } from '@/components/icons';
+import {
+    AlertIcon,
+    ChevronLeftIcon,
+    GalaxyIcon,
+    GridIcon,
+    PencilIcon,
+    PhotoIcon,
+    StarIcon,
+    TrashIcon,
+} from '@/components/icons';
 import Lightbox from '@/components/Lightbox';
 import PhotoMasonry from '@/components/PhotoMasonry';
 import PhotoUploader from '@/components/PhotoUploader';
@@ -12,6 +21,14 @@ import AppLayout from '@/layouts/AppLayout';
 import { isProcessing, thumbnailUrl } from '@/lib/photos';
 import { useGalleryPhotos } from '@/lib/useGalleryPhotos';
 import type { Gallery, Photo } from '@/types';
+
+const PhotoGalaxy = lazy(() => import('@/components/PhotoGalaxy'));
+
+type View = 'grid' | 'galaxy';
+
+const VIEWS: View[] = ['grid', 'galaxy'];
+
+const VIEW_KEY = 'gallery-view';
 
 type Dialog =
     | { kind: 'edit-gallery' }
@@ -22,7 +39,7 @@ type Dialog =
 
 interface Props {
     gallery: Gallery;
-    photos: { data: Photo[] };
+    photos: { data: Photo[]; next_cursor: string | null };
     photo_count: number;
     photo_updates?: Photo[];
 }
@@ -34,8 +51,11 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
     const close = useCallback(() => setDialog(null), []);
     const closeLightbox = useCallback(() => setViewing(null), []);
     const scroll = useRef<InfiniteScrollRef>(null);
+    const [view, setView] = useState<View>('grid');
+    const [loadingMore, setLoadingMore] = useState(false);
 
     const photos = page.data;
+    const nextCursor = page.next_cursor;
     const { refresh, remove } = useGalleryPhotos(photos, updates);
     const processing = photos.some(isProcessing);
 
@@ -48,10 +68,46 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
     }, [processing, uploading, refresh]);
 
     useEffect(() => {
-        if (viewing !== null && viewing >= photos.length - 3 && scroll.current?.hasNext()) {
+        try {
+            const saved = localStorage.getItem(VIEW_KEY) as View | null;
+            if (saved && VIEWS.includes(saved)) setView(saved);
+        } catch {
+            // Without storage, the gallery opens in the grid...
+        }
+    }, []);
+
+    function chooseView(next: View) {
+        setView(next);
+
+        try {
+            localStorage.setItem(VIEW_KEY, next);
+        } catch {
+            // The choice just isn't remembered...
+        }
+    }
+
+    const loadMore = useCallback(() => {
+        if (!nextCursor) return;
+
+        setLoadingMore(true);
+        router.reload({
+            only: ['photos'],
+            data: { cursor: nextCursor },
+            preserveUrl: true,
+            async: true,
+            onFinish: () => setLoadingMore(false),
+        });
+    }, [nextCursor]);
+
+    useEffect(() => {
+        if (viewing === null || viewing < photos.length - 3) return;
+
+        if (view !== 'grid') {
+            if (!loadingMore) loadMore();
+        } else if (scroll.current?.hasNext()) {
             scroll.current.fetchNext();
         }
-    }, [viewing, photos.length]);
+    }, [viewing, photos.length, view, loadingMore, loadMore]);
 
     function setCover(photo: Photo) {
         const coverPhotoId = gallery.cover_photo_id === photo.id ? null : photo.id;
@@ -100,11 +156,29 @@ export default function Show({ gallery, photos: page, photo_count: photoCount, p
                 <PhotoUploader galleryId={gallery.id} onActiveChange={setUploading} onUploaded={refresh} />
             </div>
 
+            {photos.length > 0 && (
+                <div className="mb-4 flex justify-end">
+                    <ViewToggle value={view} onChange={chooseView} />
+                </div>
+            )}
+
             {photos.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-16 text-center text-zinc-400">
                     <PhotoIcon className="size-10" />
                     <p className="text-sm">This gallery is empty. Add a few photos above.</p>
                 </div>
+            ) : view === 'galaxy' ? (
+                <Suspense fallback={<GalaxyLoading />}>
+                    <PhotoGalaxy
+                        photos={photos}
+                        total={photoCount}
+                        viewing={viewing !== null}
+                        loadingMore={loadingMore}
+                        onOpen={(id) => setViewing(photos.findIndex((photo) => photo.id === id))}
+                        onLoadMore={nextCursor ? loadMore : null}
+                        onExit={() => chooseView('grid')}
+                    />
+                </Suspense>
             ) : (
                 <InfiniteScroll
                     ref={scroll}
@@ -289,6 +363,45 @@ function PhotoTile({
                 </TileAction>
             </div>
         </li>
+    );
+}
+
+function ViewToggle({ value, onChange }: { value: View; onChange: (view: View) => void }) {
+    const options: { view: View; label: string; icon: ReactNode }[] = [
+        { view: 'grid', label: 'Grid', icon: <GridIcon className="size-4" /> },
+        { view: 'galaxy', label: 'Color galaxy', icon: <GalaxyIcon className="size-4" /> },
+    ];
+
+    return (
+        <div role="radiogroup" aria-label="Gallery view" className="inline-flex rounded-lg bg-zinc-100 p-1">
+            {options.map((option) => (
+                <button
+                    key={option.view}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === option.view}
+                    onClick={() => onChange(option.view)}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                        value === option.view ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-500 hover:text-zinc-900'
+                    }`}
+                >
+                    {option.icon}
+                    {option.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function GalaxyLoading() {
+    return (
+        <div
+            className="grid h-[72vh] min-h-96 place-items-center rounded-2xl bg-zinc-950"
+            role="status"
+            aria-label="Loading the color galaxy"
+        >
+            <div className="size-6 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+        </div>
     );
 }
 

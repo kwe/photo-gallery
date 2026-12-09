@@ -17,7 +17,7 @@ How Photo Gallery stores and serves photos, how it makes thumbnails, and how fas
 
 - **`users`**: the framework's default user table. Passwords are hashed with bcrypt.
 - **`galleries`**: `user_id` (cascade delete), `name`, nullable `description`, and nullable `cover_photo_id`. The cover is a foreign key to `photos` that becomes `NULL` when that photo is deleted.
-- **`photos`**: `gallery_id` (cascade delete), `path`, nullable `thumbnail_path`, `original_name`, nullable `caption` (500 characters), nullable `width` and `height`, `size` in bytes, and `thumbnail_failed`. It has an index on `(gallery_id, created_at)`.
+- **`photos`**: `gallery_id` (cascade delete), `path`, nullable `thumbnail_path`, `original_name`, nullable `caption` (500 characters), nullable `width` and `height`, `size` in bytes, nullable `color` (the main color, as `#rrggbb`), and `thumbnail_failed`. It has an index on `(gallery_id, created_at)`.
 
 `path` and `thumbnail_path` are never sent to the browser. The frontend builds image URLs from the photo and gallery IDs instead.
 
@@ -75,6 +75,10 @@ Each upload queues a `GeneratePhotoThumbnail` job (`src/jobs/mod.rs`). The job:
 4. **Resizes it** to fit within 800 × 800 pixels, keeping the aspect ratio.
 5. **Saves a JPEG** at quality 82 to `thumbnails/{photo_id}.jpg`.
 6. **Records the oriented original's width and height** on the photo. The grid uses them to reserve space before images load.
+7. **Works out the photo's main color** for the [color galaxy](#color-galaxy):
+   - The image is shrunk to 64 px and its pixels are counted into 4,096 color buckets (16 levels per channel).
+   - Each pixel counts `0.25 + saturation`, so a vivid subject can outweigh a larger grey background. In the tests, a blue subject covering 35% of a grey image comes out blue.
+   - The main color is the average of the heaviest bucket.
 
 A job that errors is tried up to 3 times. If every attempt fails, its `failed` hook sets `thumbnail_failed`. The gallery page then shows a "No preview" badge, or a placeholder if the browser can't display the original either.
 
@@ -98,6 +102,38 @@ Reloading the `photos` prop after an upload or edit would either append page 1 a
 - **Deletes:** the photo is removed from the page's `photos` prop, and the request reloads only `gallery` and `photo_count`.
 
 This logic lives in `resources/js/lib/useGalleryPhotos.ts`.
+
+## Color galaxy
+
+The gallery page has a **Grid / Color galaxy** toggle, remembered in the browser (`localStorage`). The galaxy places every photo in 3D by its main color. It's a Three.js scene (`resources/js/galaxy/scene.ts`), wrapped by `resources/js/components/PhotoGalaxy.tsx`. `SceneFrame.tsx` draws the frame around it: overlays, full screen, Load more, and the no-WebGL fallback. `resources/js/three/photoTexture.ts` loads the thumbnail textures.
+
+- **Layout:** this is the HSL double cone:
+  - **Hue:** around the circle.
+  - **Lightness:** up the middle, from black at the bottom to white at the top.
+  - **Chroma (colorfulness):** outwards. Most photos' main colors are muted, so the distance from the centre is the square root of chroma, which spreads them out while keeping their order.
+  - **Overlap:** each photo gets a small, repeatable offset, so identical colors don't sit exactly on top of each other.
+- **Guides:** a rainbow ring under the photos shows which hue is where, a faint line up the middle runs from black to white, and distant dust gives a sense of depth.
+- **Controls:** Three.js `OrbitControls`.
+  - Drag to orbit, scroll to zoom, and right-drag to pan. The galaxy turns slowly on its own until you touch it, and starts again after 8 seconds.
+  - The arrow keys orbit 20°, Enter opens the photo nearest the middle, and Escape clears a color filter.
+  - A full-screen button is included. Opening a photo leaves full screen, because the lightbox is outside the full-screen element.
+- **Photos:** each is a sprite that always faces the camera.
+  - Hovering grows the photo and shows a card with its caption and color.
+  - Clicking flies the camera to it, then opens the normal lightbox, and closing flies back.
+- **Color swatches:** reds, oranges, yellows, greens, teals, blues, purples, pinks, and greys:
+  - A color highlights photos within 28° of its hue with chroma above 0.12, dims the rest, and flies the camera outside that part of the wheel.
+  - Greys highlight photos with chroma at or below 0.12.
+  - Clicking the swatch again returns to the overview.
+- **Live changes:** the galaxy shows the same `photos` prop as the grid.
+  - **New uploads:** they join once their thumbnail job has found their color. Until then they're counted as "still waiting for color analysis".
+  - **Load more:** it requests the next page of the scroll prop, so switching back to the grid continues from the same place.
+  - **View only:** captions, covers and deleting stay in the grid.
+- **Existing photos:** for photos uploaded before colors existed, run `cargo run -- photos:colors`. It queues the thumbnail job for every photo that has no color and hasn't failed, in batches of 200.
+- **Textures:** each photo's thumbnail is fetched through the browser cache and decoded with `createImageBitmap` straight to 512 px on its longest side, about 0.9 MB of GPU memory each with mipmaps.
+- **Fallbacks:**
+  - Without WebGL, the galaxy shows a message and a button back to the grid.
+  - With **Reduce motion** turned on in the operating system, automatic turning, momentum and camera flights are turned off.
+- **Loading:** Three.js and the galaxy are a separate chunk, downloaded only when someone first opens the galaxy.
 
 ### Image sizes
 
@@ -176,7 +212,8 @@ Production build (`npm run build`):
 | --- | --- | --- |
 | `app.js` (React, Inertia, shared code) | 347 KB | 109 KB |
 | `app.css` | 30 KB | 6.1 KB |
-| Gallery page (`Show`), including infinite scroll and masonry | 16.1 KB | 5.5 KB |
+| Gallery page (`Show`), including infinite scroll, masonry and the view toggle | 18.1 KB | 6.1 KB |
+| Color galaxy (`PhotoGalaxy`, including Three.js and `OrbitControls`) | 576 KB | 143 KB, loaded only when the galaxy opens |
 | Galleries page (`Index`) | 3.3 KB | 1.3 KB |
 | Login and register pages | 1.3–1.5 KB each | ~0.7 KB each |
 | Welcome page WebGPU animation (`terrain`) | 165 KB | 51 KB, loaded only on the welcome page |
@@ -186,6 +223,9 @@ Each page loads only its own chunk.
 ## Known limitations
 
 - **Very long scrolls:** loaded photos stay in the page, so after scrolling through thousands of photos the browser holds thousands of tiles. Thumbnails load lazily, but list virtualization would be needed for galleries far beyond that.
+- **Color galaxy memory:** every loaded photo stays in the galaxy as a texture, about 0.9 MB of GPU memory each. That's around 280 MB for 300 photos, so on low-memory devices, stay in the grid for very large galleries.
+- **Color galaxy on touch screens:** one-finger drag orbits, but there's no two-finger pinch to zoom.
+- **Main color is one color:** a photo split between two strong colors, such as a blue sky over an orange beach, sits by whichever covers more, not both.
 - **Lightbox during uploads:** the lightbox tracks its position in the list, so a new photo arriving at the top while it's open moves it one photo along.
 - **Masonry reflow on change:** a new upload, a deleted photo, or a thumbnail that finishes with different proportions can move the photos after it to other columns. Appending pages never does.
 - **Session writes:** every request, including each image request, rewrites the session row. Browser caching removes most repeat image requests, but a gallery's first visit still writes once per thumbnail.
@@ -211,4 +251,4 @@ Each page loads only its own chunk.
 
 4. **Count queries:** start a server with `LOG_LEVEL=warn,sqlx::query=debug`, which logs every SQL statement with its timing.
 
-The test suite (`cargo test`, 35 tests) covers behavior, not performance.
+The test suite (`cargo test`, 38 tests) covers behavior, not performance.

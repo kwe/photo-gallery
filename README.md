@@ -6,6 +6,8 @@ A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/d
 
 ## Screenshots
 
+![A curved 3D wall of photos in three rows, viewed from inside](docs/screenshots/wall.jpg)
+
 | Your galleries | Uploading photos |
 | --- | --- |
 | ![Gallery cards showing each cover photo and photo count](docs/screenshots/galleries.jpg) | ![Three photos uploading, each with its own progress bar](docs/screenshots/uploads.jpg) |
@@ -19,6 +21,8 @@ A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/d
 - Drag and drop many photos at once, with per-file upload progress.
 - Thumbnails are generated in a queued job, with EXIF rotation applied.
 - Caption photos, pick a cover photo, and browse in a full-screen lightbox with keyboard navigation.
+- Large galleries load 48 photos at a time with infinite scroll, in a masonry grid.
+- A 3D photo wall (Three.js): stand inside a curved wall of your photos, drag to look around, scroll to zoom, and click a photo to fly to it.
 - Deleting a photo or gallery removes its files from storage.
 
 Photos are stored on the private `local` disk and served only through routes that check the gallery belongs to the logged-in user.

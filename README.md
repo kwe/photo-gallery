@@ -6,6 +6,8 @@ A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/d
 
 ## Screenshots
 
+![Photos floating in 3D above a rainbow ring, grouped by their main color](docs/screenshots/galaxy.jpg)
+
 | Your galleries | Uploading photos |
 | --- | --- |
 | ![Gallery cards showing each cover photo and photo count](docs/screenshots/galleries.jpg) | ![Three photos uploading, each with its own progress bar](docs/screenshots/uploads.jpg) |
@@ -19,6 +21,7 @@ A private photo gallery built with [Laravel for Rust](https://laravel.com/rust/d
 - Drag and drop many photos at once, with per-file upload progress.
 - Thumbnails are generated in a queued job, with EXIF rotation applied.
 - Caption photos, pick a cover photo, and browse in a full-screen lightbox with keyboard navigation.
+- A color galaxy (Three.js): photos float in 3D by their main color (hue around a rainbow ring, brighter higher, more colorful further out). Orbit around it, or pick a color swatch to fly to all your blue photos.
 - Deleting a photo or gallery removes its files from storage.
 
 Photos are stored on the private `local` disk and served only through routes that check the gallery belongs to the logged-in user.
@@ -49,6 +52,8 @@ npm run dev
 ```
 
 `npm run dev` starts the web server, the queue worker that generates thumbnails, and Vite. Open http://localhost:8000. The seeder creates a `test@example.com` user (see `database/seeders/mod.rs`).
+
+If you already have photos from before the color galaxy was added, run `cargo run -- photos:colors` once to work out their colors.
 
 ## Development
 

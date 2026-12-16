@@ -31,6 +31,7 @@ impl GeneratePhotoThumbnail {
             thumbnail_path: destination,
             width: thumbnail.width,
             height: thumbnail.height,
+            color: thumbnail.color,
             thumbnail_failed: false,
         })
         .await?;
@@ -51,6 +52,7 @@ struct Thumbnail {
     jpeg: Vec<u8>,
     width: i32,
     height: i32,
+    color: String,
 }
 
 fn render_thumbnail(source: &[u8]) -> Result<Thumbnail, image::ImageError> {
@@ -70,5 +72,43 @@ fn render_thumbnail(source: &[u8]) -> Result<Thumbnail, image::ImageError> {
         jpeg,
         width: i32::try_from(original.width()).unwrap_or(i32::MAX),
         height: i32::try_from(original.height()).unwrap_or(i32::MAX),
+        color: main_color(&original),
     })
+}
+
+/// The photo's main color as `#rrggbb`: the average of the most common of 4,096 color buckets, with
+/// colorful pixels counted a little more so a vivid subject can outweigh a large grey background.
+fn main_color(image: &DynamicImage) -> String {
+    let mut weights = vec![0.0_f64; 4096];
+    let mut sums = vec![[0.0_f64; 3]; 4096];
+
+    for pixel in image.thumbnail(64, 64).into_rgb8().pixels() {
+        let [r, g, b] = pixel.0;
+        let bucket = usize::from(r >> 4) << 8 | usize::from(g >> 4) << 4 | usize::from(b >> 4);
+
+        let max = f64::from(r.max(g).max(b));
+        let min = f64::from(r.min(g).min(b));
+        let saturation = if max == 0.0 { 0.0 } else { (max - min) / max };
+        let weight = 0.25 + saturation;
+
+        weights[bucket] += weight;
+        for (sum, channel) in sums[bucket].iter_mut().zip([r, g, b]) {
+            *sum += f64::from(channel) * weight;
+        }
+    }
+
+    let (bucket, weight) = weights
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .map(|(bucket, weight)| (bucket, *weight))
+        .unwrap_or((0, 0.0));
+
+    if weight == 0.0 {
+        return "#000000".to_owned();
+    }
+
+    let [r, g, b] = sums[bucket].map(|sum| (sum / weight).round().clamp(0.0, 255.0) as u8);
+
+    format!("#{r:02x}{g:02x}{b:02x}")
 }

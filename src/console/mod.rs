@@ -1,4 +1,5 @@
 mod inspire;
+mod photo_colors;
 
 use laravel::schedule::{self, Schedule};
 

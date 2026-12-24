@@ -95,6 +95,26 @@ export function PhotoIcon(props: IconProps) {
     );
 }
 
+export function GridIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <rect x="4" y="4" width="7" height="9" rx="1.5" />
+            <rect x="13" y="4" width="7" height="5" rx="1.5" />
+            <rect x="4" y="15" width="7" height="5" rx="1.5" />
+            <rect x="13" y="11" width="7" height="9" rx="1.5" />
+        </Icon>
+    );
+}
+
+export function CubeIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z" />
+            <path d="m4 7.5 8 4.5 8-4.5M12 12v9" />
+        </Icon>
+    );
+}
+
 export function AlertIcon(props: IconProps) {
     return (
         <Icon {...props}>

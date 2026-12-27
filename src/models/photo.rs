@@ -16,6 +16,7 @@ pub struct Photo {
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub size: i64,
+    pub color: Option<String>,
     #[default]
     pub thumbnail_failed: bool,
     pub created_at: Timestamp,

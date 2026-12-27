@@ -2,8 +2,6 @@ use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::inertia::{self, Inertia, Page};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
-use laravel::validation::ValidRequest;
 
 use crate::http::handlers::galleries;
 use crate::models::User;
@@ -25,22 +23,10 @@ pub async fn create() -> Page {
     inertia::render("Auth/Login", ())
 }
 
-pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(5);
-    let key = format!("login:{}|{}", login.email, login.request().ip_network());
-
-    rate_limit::check(&key, limit).await??;
-
-    if let Err(error) = auth
-        .attempt(&login.email, &login.password)
+pub async fn store(auth: Auth<User>, login: Valid<Login>) -> laravel::Result<Redirect> {
+    auth.attempt(&login.email, &login.password)
         .remember(login.remember)
-        .await
-    {
-        rate_limit::hit(&key, limit).await?;
-        return Err(error);
-    }
-
-    rate_limit::clear(&key).await?;
+        .await?;
 
     Ok(Redirect::intended(galleries::index, ()))
 }

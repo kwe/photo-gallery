@@ -76,6 +76,33 @@ async fn users_cannot_log_in_with_the_wrong_password(app: Application) -> larave
 }
 
 #[laravel::test]
+async fn repeated_failed_logins_are_throttled(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { password: "password" }).await?;
+
+    for _ in 0..5 {
+        app.post("/login")
+            .form([("email", user.email.as_str()), ("password", "not-the-password")])
+            .await
+            .assert_invalid_messages(&[("email", "do not match")]);
+    }
+
+    app.post("/login")
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts")])
+        .assert_guest();
+
+    app.travel(1.minute());
+
+    app.post("/login")
+        .form([("email", user.email.as_str()), ("password", "password")])
+        .await
+        .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn logged_in_users_are_sent_away_from_the_login_page(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 

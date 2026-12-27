@@ -6,7 +6,7 @@ How Photo Gallery stores and serves photos, how it makes thumbnails, and how fas
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Rust 1.101+, Laravel for Rust 0.5.0 (`laravel-rust`) with the `database-postgres`, `redis` and `sqs` features |
+| Backend | Rust 1.101+, Laravel for Rust 0.7.0 (`laravel-rust`) with the `database-postgres`, `redis` and `sqs` features |
 | Database | PostgreSQL (CI runs 18; measured locally on 14) |
 | Image processing | `image` 0.25.10 with the JPEG, PNG, GIF, WebP and BMP codecs only |
 | Frontend | Inertia 3.8, React 19.3, TypeScript 5.9, Tailwind CSS 4.3, built with Vite Plus |
@@ -43,7 +43,7 @@ Every route except registration and login requires a logged-in user.
 - **Private galleries:** `GalleryPolicy` allows only the gallery's owner to view, update or delete it. Anyone else gets `404 Not Found` rather than `403 Forbidden`, so other users can't tell whether a gallery exists.
 - **Scoped photo routes:** routes with both `{gallery}` and `{photo}` use scoped bindings, so a photo is only found through its own gallery. Putting another gallery's photo ID under your own gallery returns `404`.
 - **Private files:** photos live on the private `local` disk. They are served only through the two image routes, which run the same ownership check, never from a public URL.
-- **Login throttling:** after 5 failed attempts in a minute for the same email and IP address, further attempts are rejected until the minute is up.
+- **Login throttling:** Laravel allows 5 attempts per minute for the same email and client network, then rejects further attempts until the limit frees up. A successful login clears the count.
 
 The feature tests cover these rules for every gallery and photo endpoint, as both a guest and another user.
 

@@ -99,6 +99,28 @@ Reloading the `photos` prop after an upload or edit would either append page 1 a
 
 This logic lives in `resources/js/lib/useGalleryPhotos.ts`.
 
+## 3D photo wall
+
+The gallery page has a **Grid / 3D wall** toggle. The choice is remembered in the browser (`localStorage`). The wall is a Three.js scene: `resources/js/wall/scene.ts` holds the scene, and `resources/js/components/PhotoWall.tsx` wraps it for React.
+
+- **Layout:** photos sit on the inside of a cylinder around the camera, in 1, 2 or 3 rows depending on how many there are (up to 8, up to 30, more). Each photo is 1.6 units tall with its stored proportions, and rows are filled shortest first. The cylinder's radius grows so the longest row wraps all the way round, with a minimum of 6 units. The starting zoom depends on the number of rows.
+- **Controls:**
+  - Drag to turn the wall and tilt the view, with momentum after you let go. Scroll, or pinch on a trackpad, to zoom. While the pointer is over the wall, the scroll wheel zooms instead of scrolling the page.
+  - The arrow keys turn the wall, and Enter opens the photo nearest the middle.
+  - Clicking a photo turns the camera to it, zooms in, then opens the normal lightbox. Closing the lightbox zooms back out.
+  - A full-screen button is included. Opening a photo leaves full screen, because the lightbox is outside the full-screen element.
+- **Hover:** the photo under the pointer moves forward, grows 5%, tilts toward the pointer, and catches a soft point light.
+- **View only:** captions, covers and deleting stay in the grid. The wall shows the same `photos` prop, so it follows changes:
+  - **New uploads:** they drop into place, and the wall turns to face them.
+  - **Photos deleted from the grid:** they're gone the next time the wall opens.
+  - **Finished thumbnails:** they replace the original.
+  - **More photos:** **Load more** requests the next page of the scroll prop, so switching back to the grid continues from the same place.
+- **Textures:** each photo's thumbnail is fetched, through the browser cache, and decoded with `createImageBitmap` straight to 512 px on its longest side, so a 3:2 photo's texture takes about 0.7 MB of GPU memory, or about 0.9 MB with mipmaps.
+- **Fallbacks:**
+  - Without WebGL, the wall shows a message and a button back to the grid.
+  - With **Reduce motion** turned on in the operating system, momentum, camera flights and animations are turned off.
+- **Loading:** Three.js and the wall are a separate chunk, which is downloaded only when someone first opens the 3D view.
+
 ### Image sizes
 
 | Image | Original | Thumbnail |
@@ -176,7 +198,8 @@ Production build (`npm run build`):
 | --- | --- | --- |
 | `app.js` (React, Inertia, shared code) | 347 KB | 109 KB |
 | `app.css` | 30 KB | 6.1 KB |
-| Gallery page (`Show`), including infinite scroll and masonry | 16.1 KB | 5.5 KB |
+| Gallery page (`Show`), including infinite scroll, masonry and the view toggle | 18.1 KB | 6.1 KB |
+| 3D photo wall (`PhotoWall`, including Three.js) | 543 KB | 136 KB, loaded only when the 3D view opens |
 | Galleries page (`Index`) | 3.3 KB | 1.3 KB |
 | Login and register pages | 1.3–1.5 KB each | ~0.7 KB each |
 | Welcome page WebGPU animation (`terrain`) | 165 KB | 51 KB, loaded only on the welcome page |
@@ -186,6 +209,8 @@ Each page loads only its own chunk.
 ## Known limitations
 
 - **Very long scrolls:** loaded photos stay in the page, so after scrolling through thousands of photos the browser holds thousands of tiles. Thumbnails load lazily, but list virtualization would be needed for galleries far beyond that.
+- **3D wall memory:** every loaded photo stays on the wall as a texture, about 0.9 MB of GPU memory each. That's around 280 MB for 300 photos, so on low-memory devices, stay in the grid for very large galleries.
+- **3D wall on touch screens:** one-finger drag turns the wall, but there's no two-finger pinch to zoom.
 - **Lightbox during uploads:** the lightbox tracks its position in the list, so a new photo arriving at the top while it's open moves it one photo along.
 - **Masonry reflow on change:** a new upload, a deleted photo, or a thumbnail that finishes with different proportions can move the photos after it to other columns. Appending pages never does.
 - **Session writes:** every request, including each image request, rewrites the session row. Browser caching removes most repeat image requests, but a gallery's first visit still writes once per thumbnail.
